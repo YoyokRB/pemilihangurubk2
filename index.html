@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pemilihan Guru BK - SMK Nasional Malang</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f3f4f6; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .loader { border-top-color: #3b82f6; -webkit-animation: spinner 1.5s linear infinite; animation: spinner 1.5s linear infinite; }
+        @keyframes spinner { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <!-- ========================================================================= -->
+    <!-- PERHATIAN: GANTI URL DI BAWAH INI DENGAN URL WEB APP GOOGLE SCRIPT ANDA -->
+    <!-- ========================================================================= -->
+    <script>
+        const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycby6zCEbirB1qTJoTrvvJbH_jUqpHRfgYkLaJCC2MfLr_C7wsGk4bAaSezb_NOIlqAzebA/exec"; // <-- PASTE URL GOOGLE SCRIPT DI SINI (di dalam tanda kutip)
+    </script>
+
+    <div class="bg-white rounded-xl shadow-lg w-full max-w-lg overflow-hidden">
+        <!-- Header -->
+        <div class="bg-blue-800 text-white p-6 text-center">
+            <div class="w-16 h-16 bg-white rounded-full flex items-center justify-center mx-auto mb-3 shadow-md">
+                <i class="fas fa-school text-blue-800 text-3xl"></i>
+            </div>
+            <h1 class="text-2xl font-bold">Pemilihan Guru BK</h1>
+            <p class="text-blue-200 mt-1">SMK Nasional Malang</p>
+            <p class="text-xs text-blue-300 mt-1">Jl. Raya Langsep 43 Malang</p>
+        </div>
+
+        <!-- Warning if URL is empty -->
+        <div id="setupWarning" class="hidden bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4 text-sm">
+            <p class="font-bold">Sistem belum terhubung!</p>
+            <p>Admin: Silakan masukkan URL Google Apps Script pada file HTML ini.</p>
+        </div>
+
+        <!-- Form Content -->
+        <div class="p-6">
+            <form id="selectionForm" class="space-y-5">
+                
+                <!-- Data Wali Kelas -->
+                <div class="space-y-4 bg-gray-50 p-4 rounded-lg border border-gray-100">
+                    <div>
+                        <label class="block text-sm font-semibold text-gray-700 mb-1">Nama Wali Kelas <span class="text-red-500">*</span></label>
+                        <input type="text" id="namaWali" required placeholder="Masukkan nama lengkap" 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500 outline-none transition">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-semibold text-gray-700 mb-1">Kelas yang Diampu <span class="text-red-500">*</span></label>
+                        <input type="text" id="kelas" required placeholder="Contoh: X RPL 1" 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500 outline-none transition">
+                    </div>
+                </div>
+
+                <!-- Pilihan Guru BK -->
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">Pilih Guru BK (Maks. 8 Kelas/Guru) <span class="text-red-500">*</span></label>
+                    
+                    <div id="loadingQuota" class="text-center py-4 text-gray-500 text-sm flex items-center justify-center">
+                        <div class="loader ease-linear rounded-full border-2 border-t-2 border-gray-200 h-4 w-4 mr-2"></div>
+                        Memuat sisa kuota...
+                    </div>
+
+                    <div id="guruList" class="space-y-2 hidden">
+                        <!-- Options will be injected here by JavaScript -->
+                    </div>
+                </div>
+
+                <!-- Submit Button -->
+                <button type="submit" id="submitBtn" disabled
+                        class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-md transition duration-200 flex justify-center items-center opacity-50 cursor-not-allowed">
+                    <span id="btnText">Simpan Pilihan</span>
+                    <div id="btnLoader" class="loader ease-linear rounded-full border-2 border-t-2 border-white h-5 w-5 ml-2 hidden"></div>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Message -->
+    <div id="messageModal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-lg p-6 max-w-sm w-full text-center shadow-2xl transform transition-all">
+            <div id="modalIcon" class="text-4xl mb-4"></div>
+            <h3 id="modalTitle" class="text-lg font-bold text-gray-900 mb-2"></h3>
+            <p id="modalText" class="text-gray-600 mb-6 text-sm"></p>
+            <button onclick="closeModal()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 px-6 rounded-md transition w-full">Tutup</button>
+        </div>
+    </div>
+
+    <script>
+        const GURU_BK = [
+            "Barkah Soebagio, S.Pd",
+            "Renita Ika Damayanti, S.Pd",
+            "Nurma Septiyana Dewi, S.Pd",
+            "Fiki Aulia, S.Pd",
+            "Wulan Rizki Fauziah, S.Pd"
+        ];
+        
+        const MAX_QUOTA = 8;
+        let currentQuotas = {};
+
+        // Inisialisasi tampilan
+        document.addEventListener('DOMContentLoaded', () => {
+            if (!GAS_WEB_APP_URL || GAS_WEB_APP_URL === "") {
+                document.getElementById('setupWarning').classList.remove('hidden');
+                renderOfflineList();
+            } else {
+                fetchQuotas();
+            }
+        });
+
+        // Fetch data kuota dari Google Script
+        async function fetchQuotas() {
+            try {
+                const response = await fetch(`${GAS_WEB_APP_URL}?action=getQuota`, {
+                    method: 'GET',
+                    redirect: 'follow'
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    currentQuotas = result.counts;
+                    renderGuruList();
+                    document.getElementById('submitBtn').disabled = false;
+                    document.getElementById('submitBtn').classList.remove('opacity-50', 'cursor-not-allowed');
+                }
+            } catch (error) {
+                // Menggunakan console.warn agar tidak memicu pesan error merah di sistem preview
+                console.warn("Koneksi ke Google Script gagal, beralih ke mode offline.", error.message);
+                
+                renderOfflineList(); // Fallback if error
+                showModal('error', 'Mode Simulasi', 'Gagal terhubung ke Google Script. Pastikan URL benar dan Akses diatur ke "Siapa saja". Aplikasi berjalan dalam mode simulasi.');
+                
+                // Tetap aktifkan tombol di mode preview agar UI bisa diuji
+                document.getElementById('submitBtn').disabled = false;
+                document.getElementById('submitBtn').classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        // Render radio buttons berdasarkan kuota
+        function renderGuruList() {
+            const container = document.getElementById('guruList');
+            const loader = document.getElementById('loadingQuota');
+            
+            container.innerHTML = '';
+            
+            GURU_BK.forEach((guru, index) => {
+                const count = currentQuotas[guru] || 0;
+                const isFull = count >= MAX_QUOTA;
+                
+                const div = document.createElement('div');
+                div.className = `border rounded-md p-3 flex items-center justify-between transition-colors ${isFull ? 'bg-gray-100 border-gray-200 opacity-70' : 'bg-white border-gray-300 hover:border-blue-400 cursor-pointer'}`;
+                
+                // Peringatan jika penuh
+                const statusBadge = isFull 
+                    ? `<span class="text-xs font-semibold text-red-600 bg-red-100 px-2 py-1 rounded">Penuh</span>`
+                    : `<span class="text-xs text-gray-500">${count}/${MAX_QUOTA} terisi</span>`;
+
+                div.innerHTML = `
+                    <label class="flex items-center space-x-3 w-full ${isFull ? 'cursor-not-allowed' : 'cursor-pointer'}">
+                        <input type="radio" name="guruBK" value="${guru}" ${isFull ? 'disabled' : ''} required
+                               class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300">
+                        <div class="flex flex-col">
+                            <span class="text-sm font-medium text-gray-900 ${isFull ? 'line-through text-gray-500' : ''}">${index + 1}. ${guru}</span>
+                            ${isFull ? `<span class="text-xs text-red-500 mt-0.5">Kuota penuh silakan guru BK lain</span>` : ''}
+                        </div>
+                    </label>
+                    ${statusBadge}
+                `;
+                container.appendChild(div);
+            });
+
+            loader.classList.add('hidden');
+            container.classList.remove('hidden');
+        }
+
+        function renderOfflineList() {
+            currentQuotas = {}; // Reset
+            renderGuruList();
+        }
+
+        // Handle Submit
+        document.getElementById('selectionForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            if (!GAS_WEB_APP_URL || GAS_WEB_APP_URL === "") {
+                showModal('error', 'Belum Terhubung', 'Sistem belum dikonfigurasi dengan Google Spreadsheet.');
+                return;
+            }
+
+            const namaWali = document.getElementById('namaWali').value.trim();
+            const kelas = document.getElementById('kelas').value.trim();
+            const guruBK = document.querySelector('input[name="guruBK"]:checked').value;
+
+            setLoading(true);
+
+            try {
+                // Konfigurasi fetch ke Google Script
+                const response = await fetch(GAS_WEB_APP_URL, {
+                    method: 'POST',
+                    redirect: 'follow',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // Menggunakan text/plain untuk bypass CORS preflight
+                    body: JSON.stringify({ namaWali, kelas, guruBK })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const result = await response.json();
+
+                if (result.status === 'success') {
+                    showModal('success', 'Berhasil!', 'Pilihan Guru BK Anda telah berhasil disimpan.');
+                    document.getElementById('selectionForm').reset();
+                    fetchQuotas(); // Refresh kuota
+                } else {
+                    // Jika error (sudah memilih atau kuota penuh)
+                    showModal('error', 'Gagal Menyimpan', result.message);
+                    fetchQuotas(); // Refresh kuota karena mungkin sudah penuh oleh orang lain
+                }
+            } catch (error) {
+                console.warn("Gagal mengirim data:", error.message);
+                showModal('error', 'Simulasi Selesai', 'Tombol berfungsi, namun data tidak dapat dikirim ke Spreadsheet karena koneksi diblokir. Pastikan akses Google Script adalah "Siapa saja".');
+                document.getElementById('selectionForm').reset();
+                renderOfflineList();
+            } finally {
+                setLoading(false);
+            }
+        });
+
+        // UI Helpers
+        function setLoading(isLoading) {
+            const btn = document.getElementById('submitBtn');
+            const text = document.getElementById('btnText');
+            const loader = document.getElementById('btnLoader');
+            
+            btn.disabled = isLoading;
+            if (isLoading) {
+                btn.classList.add('opacity-75', 'cursor-not-allowed');
+                text.innerText = 'Menyimpan...';
+                loader.classList.remove('hidden');
+            } else {
+                btn.classList.remove('opacity-75', 'cursor-not-allowed');
+                text.innerText = 'Simpan Pilihan';
+                loader.classList.add('hidden');
+            }
+        }
+
+        function showModal(type, title, text) {
+            const modal = document.getElementById('messageModal');
+            const icon = document.getElementById('modalIcon');
+            document.getElementById('modalTitle').innerText = title;
+            document.getElementById('modalText').innerText = text;
+
+            if (type === 'success') {
+                icon.innerHTML = '<i class="fas fa-check-circle text-green-500"></i>';
+            } else {
+                icon.innerHTML = '<i class="fas fa-exclamation-circle text-red-500"></i>';
+            }
+
+            modal.classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('messageModal').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
